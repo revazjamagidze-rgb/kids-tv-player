@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Kids TV player</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    #player, iframe { width: 100%; height: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script>
+    (function () {
+      var params = {};
+      var search = window.location.search.replace(/^\?/, "").split("&");
+      var i;
+      for (i = 0; i < search.length; i++) {
+        var pair = search[i].split("=");
+        if (pair[0]) params[decodeURIComponent(pair[0])] = decodeURIComponent(pair[1] || "");
+      }
+      var videoId = params.v || "";
+      var player = null;
+
+      function send(payload) {
+        payload.kidsTvPlayer = true;
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage(payload, "*");
+        }
+      }
+
+      function onYouTubeIframeAPIReady() {
+        if (!videoId) {
+          send({ type: "error", code: "missing-id" });
+          return;
+        }
+        player = new YT.Player("player", {
+          width: "100%",
+          height: "100%",
+          videoId: videoId,
+          playerVars: {
+            autoplay: 1,
+            rel: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            iv_load_policy: 3,
+            fs: 0,
+            origin: window.location.origin
+          },
+          events: {
+            onReady: function () {
+              send({ type: "ready" });
+              try { player.playVideo(); } catch (e) {}
+            },
+            onStateChange: function (event) {
+              send({ type: "state", state: event.data });
+            },
+            onError: function (event) {
+              send({ type: "error", code: event.data });
+            }
+          }
+        });
+      }
+
+      window.onYouTubeIframeAPIReady = onYouTubeIframeAPIReady;
+
+      window.addEventListener("message", function (event) {
+        var data = event.data || {};
+        if (!data.kidsTvPlayer || !player) return;
+        try {
+          if (data.command === "play") player.playVideo();
+          if (data.command === "pause") player.pauseVideo();
+          if (data.command === "toggle") {
+            if (player.getPlayerState() === 1) player.pauseVideo();
+            else player.playVideo();
+          }
+          if (data.command === "seek") {
+            var now = player.getCurrentTime() || 0;
+            player.seekTo(Math.max(0, now + (data.delta || 0)), true);
+          }
+        } catch (e) {}
+      });
+
+      var tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.body.appendChild(tag);
+    })();
+  </script>
+</body>
+</html>
